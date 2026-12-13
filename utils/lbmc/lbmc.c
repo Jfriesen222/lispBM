@@ -759,13 +759,14 @@ static void comp_lambda(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
    is a list. The thread runs the closure, so its loop is interpreted. */
 static void comp_loopwhile_thd(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   if (k != 4) fail(c, LBMC_SYNTAX, e[0]);
+  lbmc_node *stk = &e[1];
+  unsigned int argc = kind_of(c, e[1]) == LBMC_NODE_LIST ? list_elems(c, e[1], &stk) : 1;
+  comp_args(c, stk, argc);
+  /* After the arguments: caps points into c->scope, which comp() can grow */
   binding_t **caps = NULL;
   unsigned int ncaps = 0, cap = 0;
   find_captures(c, e[2], NULL, &caps, &ncaps, &cap);
   find_captures(c, e[3], NULL, &caps, &ncaps, &cap);
-  lbmc_node *stk = &e[1];
-  unsigned int argc = kind_of(c, e[1]) == LBMC_NODE_LIST ? list_elems(c, e[1], &stk) : 1;
-  comp_args(c, stk, argc);
   emit_push_const(c, const_sym(c, "closure", 7, e[0]));
   emit0(c, LBM_BC_PUSH_NIL);
   adjust(c, 1);
@@ -1170,11 +1171,14 @@ static void comp_assign(comp_t *c, lbmc_node op, lbmc_node var, lbmc_node val, b
   binding_t *b = lookup(c, name, len);
   if (b && b->kind != BIND_LOCAL) fail(c, LBMC_HYGIENE, var);
   if (!b && builtin(name, len)) fail(c, LBMC_SYNTAX, var);
+  /* comp() can grow c->scope, which moves b */
+  bool local = b != NULL;
+  unsigned int slot = local ? b->slot : 0;
   comp(c, val, false);
-  if (b) {
+  if (local) {
     emit0(c, LBM_BC_DUP);
     adjust(c, 1);
-    emit_slot_op(c, LBM_BC_SET_LOCAL, b->slot);
+    emit_slot_op(c, LBM_BC_SET_LOCAL, slot);
   } else {
     emit1(c, LBM_BC_SETQ_GLOBAL, const_sym(c, name, len, var));
   }
